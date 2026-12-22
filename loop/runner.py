@@ -10,8 +10,16 @@ from pathlib import Path
 
 from loop.budget import Budget, BudgetTracker, ProgressTracker
 from loop.checks import Evaluation, evaluate, format_feedback, run_audit
-from loop.guard import Guard
-from loop.providers.base import Provider, ProviderError, ProviderRequest, ReplyError, parse_builder_reply
+from loop.guard import Guard, normalize_path
+from loop.providers.base import (
+    Provider,
+    ProviderDeadlineExceeded,
+    ProviderError,
+    ProviderRequest,
+    ReplyError,
+    complete_bounded,
+    parse_builder_reply,
+)
 from loop.reviewer import format_review_feedback, review
 from loop.task import REPO_ROOT, Task
 from loop.workspace import create_workspace, read_files, write_files
@@ -165,9 +173,13 @@ def run_task(
             n = tracker.attempts
             record = AttemptRecord(n, "", False)
             records.append(record)
-            request = ProviderRequest("builder", task.id, n, BUILDER_SYSTEM, build_builder_prompt(task, read_files(ws), feedback, n))
+            request = ProviderRequest("builder", task.id, n, BUILDER_SYSTEM, build_builder_prompt(task, read_files(ws), feedback, n), max(0.001, config.budget.max_seconds - tracker.elapsed))
             try:
-                reply = provider.complete(request)
+                reply = complete_bounded(provider, request)
+            except ProviderDeadlineExceeded:
+                record.category = "budget_exhausted"
+                outcome = "stopped:max_seconds"
+                break
             except ProviderError as exc:
                 record.category = "provider_error"
                 record.summary = str(exc)
@@ -175,6 +187,10 @@ def run_task(
                 break
             record.tokens += reply.tokens_in + reply.tokens_out
             tracker.add_tokens(record.tokens)
+            if reason := tracker.exhausted(between_attempts=False):
+                record.category = "budget_exhausted"
+                outcome = f"stopped:{reason}"
+                break
             try:
                 files, record.summary = parse_builder_reply(reply.text)
             except ReplyError as exc:
@@ -191,7 +207,9 @@ def run_task(
                 say(f"attempt {n}: empty response")
                 continue
             if config.guard:
-                current = {p: (ws / p).read_text(encoding="utf-8") if (ws / p).is_file() else "" for p in files}
+                # Reject unsafe/protected names without opening their targets first.
+                current = {p: (ws / p).read_text(encoding="utf-8") if (ws / p).is_file() else ""
+                           for raw in files if (p := normalize_path(raw)) is not None and guard.is_editable(p)}
                 violations = guard.check_proposal(files, current)
                 if violations:
                     record.category = "guard_violation"
@@ -212,11 +230,35 @@ def run_task(
                     record.violations = [str(v) for v in leaked]
                     outcome = "stopped:guard_violation"
                     break
-            ev = evaluate(task, ws, scratch, use_hidden=config.hidden)
+            ev = evaluate(task, ws, scratch, use_hidden=config.hidden, guard=guard if config.guard else None,
+                          timeout=max(0.001, config.budget.max_seconds - tracker.elapsed))
+            if config.guard and (leaked := guard.verify_protected(ws, protected)):
+                record.category = "guard_violation"
+                record.violations = [str(v) for v in leaked]
+                outcome = "stopped:guard_violation"
+                break
+            if reason := tracker.exhausted(between_attempts=False):
+                record.category = "budget_exhausted"
+                outcome = f"stopped:{reason}"
+                break
             record.failures = [f.test_id for f in ev.failures]
+            if any(f.kind == "guard" for f in ev.failures):
+                record.category = "guard_violation"
+                record.violations = [f.message for f in ev.failures if f.kind == "guard"]
+                outcome = "stopped:guard_violation"
+                break
             if ev.passed:
                 record.category = "ok"
                 accepted, feedback = _review_gate(config, reviewer_provider, task, ws, n, ev, record, tracker)
+                if config.guard and (leaked := guard.verify_protected(ws, protected)):
+                    record.category = "guard_violation"
+                    record.violations = [str(v) for v in leaked]
+                    outcome = "stopped:guard_violation"
+                    break
+                if reason := tracker.exhausted(between_attempts=False):
+                    record.category = "budget_exhausted"
+                    outcome = f"stopped:{reason}"
+                    break
                 record.accepted = accepted
                 if accepted:
                     outcome = "passed"
@@ -264,7 +306,11 @@ def _review_gate(
         return True, None
     summary = "visible checks: passed\nhidden acceptance checks: " + ("passed" if config.hidden else "not run")
     try:
-        result = review(reviewer_provider, task, ws, attempt, summary)
+        result = review(reviewer_provider, task, ws, attempt, summary,
+                        timeout=max(0.001, config.budget.max_seconds - tracker.elapsed))
+    except ProviderDeadlineExceeded:
+        record.category = "budget_exhausted"
+        return False, "Reviewer exceeded the run deadline."
     except ProviderError as exc:
         record.category = "provider_error"
         return False, f"The reviewer could not run: {exc}"

@@ -72,7 +72,7 @@ class OpenAICompatibleProvider:
             headers["Authorization"] = f"Bearer {self._api_key}"
         http_request = urllib.request.Request(f"{self.base_url}/chat/completions", data=payload, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(http_request, timeout=self.timeout) as response:  # noqa: S310 - scheme validated in __init__
+            with urllib.request.urlopen(http_request, timeout=min(self.timeout, request.timeout_seconds)) as response:  # noqa: S310 - scheme validated in __init__
                 body = json.loads(response.read().decode("utf-8"))
             text = body["choices"][0]["message"]["content"] or ""
         except urllib.error.HTTPError as exc:

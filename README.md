@@ -1,12 +1,40 @@
-# lesson-agent-feedback-loop
+# Make a failed check useful to the next attempt
 
-**Question:** does an AI coding loop get better when objective checks, not model confidence, decide when it is done - and where does it not?
+A Python laboratory for feedback, review and evaluator failure. The default provider uses canned replies; results demonstrate the mechanism, not model quality.
 
-**Outcome:** a small, stdlib-only Python harness you can run in minutes to measure single-shot vs loop vs loop-with-separate-reviewer on five tiny tasks, see the safeguards (budgets, stop conditions, protected tests) in action, and repeat the experiment with your own model.
+Companion material for [Stop Prompting AI. Start Engineering the Loop.](https://medium.com/@benceroth/notes-on-loop-engineering-e5a47db3429b). The loop runner is complete; the coding tasks deliberately contain bugs. Run the provided exercise before adapting the runner to a task of your own.
 
-> This is a **teaching experiment, not a benchmark**. The committed results come from a **scripted provider** (canned replies, seeded scenario choice). They show how the harness measures a loop, not how any model performs.
+## Start here: see a correction
 
-Companion to the post *Stop Prompting AI. Start Engineering the Loop* (`posts/stop-prompting-ai-start-engineering-the-loop.md`). Read the story: [Notes on Loop Engineering](https://medium.com/@benceroth/notes-on-loop-engineering-e5a47db3429b). Safety around agent loops is covered in the sibling repo [`lesson-agent-harness`](https://github.com/benceroth/lesson-agent-harness).
+Requires Python 3.12+ and pytest. From this repository root:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m loop run 001 --scenario needs-visible-feedback --mode loop
+```
+
+Expect a visible test failure followed by `passed after 2 attempt(s)`. Inspect the pagination slice in [the scripted scenario](tasks/001-fix-off-by-one/scripted.py): the next reply fixes the exclusive slice-end error in response to check feedback.
+
+**Next:** `python -m loop guard-demo` shows why changing the tests can create false success. Task 002 adds a separate reviewer and a withheld audit; task 005 should escalate because its requirements contradict one another.
+
+Budgets are checked after provider calls and before acceptance. Protected files are checked before and after execution, and mutant infrastructure errors cannot count as valid kills. Candidate subprocesses do not inherit provider credentials.
+
+This is not a sandbox. Generated code still runs with your operating-system privileges and can inspect local files. Use only the trusted scripted path on your normal workspace; run untrusted real-model experiments in a disposable isolated environment. Post-execution checks detect some writes, not arbitrary hostile behavior.
+
+The full experiment and real-provider setup are optional depth below. Start by understanding why a task passes, fails or stops before comparing aggregate results.
+
+[Read the article](https://medium.com/@benceroth/notes-on-loop-engineering-e5a47db3429b) · [Experiment protocol](experiments/single-shot-vs-loop.md)
+
+## See the design
+
+![Checks and optional review lead to acceptance only within budget. Rejected work returns failure evidence; retry requires budget, progress and usable feedback, otherwise the task is handed back.](docs/visuals/feedback-cycle.png)
+
+*A failed attempt does not automatically earn another call. Useful feedback, remaining budget and progress determine whether to retry.*
+
+Editable diagram: [feedback cycle](docs/visuals/feedback-cycle.svg).
+
+<details>
+<summary>Reference, additional experiments and validation</summary>
 
 ## Quick start
 
@@ -49,18 +77,9 @@ stop on: passed | max_attempts | max_seconds | max_tokens | stalled | provider_e
 
 ## Example results (scripted demo, N=10, seed 20261020)
 
-Whole-suite rows; full table in [`experiments/results/summary.md`](experiments/results/summary.md).
+Use task 002 to inspect a missed requirement after visible checks pass, and task 005 to inspect a stop caused by contradictory requirements. Those cases distinguish acceptance from correctness and useful escalation from endless retries. The aggregate scripted results exercise reporting; they do not estimate model quality.
 
-| Mode | pass@1 | pass within budget | tokens / success (proxy) | false confidence |
-|---|---:|---:|---:|---:|
-| single-shot | 40% | 40% | 1494 | 3 |
-| loop | 40% | 60% | 2101 | 3 |
-| loop-review | 34% | 60% | 3063 | 0 |
-
-![pass rate](experiments/results/pass-rate.svg)
-![cost](experiments/results/cost.svg)
-
-These numbers are a function of the canned scenarios. They demonstrate the measurements (pass@1, pass within budget, cost per success, false confidence, stall counts), not model quality. Protocol for real runs: [`experiments/single-shot-vs-loop.md`](experiments/single-shot-vs-loop.md).
+For first-attempt results, stall counts and per-task variation, see the [full report](experiments/results/summary.md). These are canned scenarios, not model-quality measurements. The [protocol for real runs](experiments/single-shot-vs-loop.md) explains how to compare your own provider.
 
 The cheating attempt caught by the guard is captured in [`docs/guard-demo-output.txt`](docs/guard-demo-output.txt) (output of `python -m loop guard-demo`). Regenerate the charts and table with `python -m loop experiment --runs 10` and check them with `python -m loop verify-results`.
 
@@ -77,15 +96,15 @@ python break-it/self-review/run.py         # reviewer shares the builder's blind
 ## Run it with your own model
 
 ```text
-set LOOP_API_KEY=...            # never commit keys
-set LOOP_MODEL=your-model
-set LOOP_REVIEWER_MODEL=other-model   # optional; use a different model for the reviewer
-set LOOP_BASE_URL=https://api.openai.com/v1   # any /chat/completions server; http only for localhost
+export LOOP_API_KEY=...            # never commit keys
+export LOOP_MODEL=your-model
+export LOOP_REVIEWER_MODEL=other-model   # optional; use a different model for the reviewer
+export LOOP_BASE_URL=https://api.openai.com/v1   # any /chat/completions server; http only for localhost
 python -m loop run 001 --provider openai --mode loop
 python -m loop experiment --provider openai --runs 10 --out experiments/local/my-model
 ```
 
-On macOS/Linux use `export` instead of `set`. `experiments/local/` is git-ignored; it gets `summary.md`, the SVG charts and `attempts.jsonl`. Follow the protocol in [`experiments/single-shot-vs-loop.md`](experiments/single-shot-vs-loop.md): at least 10 runs per task per mode, a fixed seed, and counts reported alongside percentages.
+The block above uses Bash. In PowerShell set `$env:LOOP_API_KEY`, `$env:LOOP_MODEL`, `$env:LOOP_REVIEWER_MODEL` and `$env:LOOP_BASE_URL` instead, for example `$env:LOOP_MODEL = "your-model"`. Do not paste Bash assignments into PowerShell. `experiments/local/` is git-ignored; it gets `summary.md`, the SVG charts and `attempts.jsonl`. Follow the protocol in [`experiments/single-shot-vs-loop.md`](experiments/single-shot-vs-loop.md): at least 10 runs per task per mode, a fixed seed, and counts reported alongside percentages.
 
 Prompts contain task code and generated code is executed locally; read [SECURITY.md](SECURITY.md) and `docs/safeguards.md` first.
 
@@ -111,7 +130,7 @@ Label it "teaching experiment, not a benchmark" and do not mix it with scripted 
 - Scripted results are not evidence about models; real-model results vary by model, date and prompt, and small N is noise.
 - Tasks are tiny and Python-only; the hidden checks are mine, so "pass" means "passes these checks".
 - Token counts are a proxy. Wall-clock times in the CSV are machine-dependent.
-- No sandbox: generated code runs in a subprocess with your privileges. Use a container for untrusted models.
+- No sandbox: generated code runs in a subprocess with your privileges. Hidden files are withheld from prompts but readable to executing code. Provider timeouts stop waiting, not the underlying thread. Use a disposable isolated environment for untrusted models.
 
 ## Layout
 
@@ -130,3 +149,5 @@ tests/         tests for the lab itself
 MIT - see [LICENSE](LICENSE).
 
 <sub>[Bence Roth](https://broth.hu/)</sub>
+
+</details>

@@ -41,10 +41,10 @@ def run_tool(
     return CheckResult(name, "failed", failures, truncate(combined, 1500))
 
 
-def run_ruff(cwd: Path, targets: Sequence[str] = ("src",)) -> CheckResult:
-    return run_tool("ruff", [sys.executable, "-m", "ruff", "check", "--output-format", "concise", *targets], cwd, "lint")
+def run_ruff(cwd: Path, targets: Sequence[str] = ("src",), timeout: float = 60.0) -> CheckResult:
+    return run_tool("ruff", [sys.executable, "-m", "ruff", "check", "--output-format", "concise", *targets], cwd, "lint", timeout)
 
 
-def run_mypy(cwd: Path, targets: Sequence[str] = ("src",)) -> CheckResult:
+def run_mypy(cwd: Path, targets: Sequence[str] = ("src",), timeout: float = 60.0) -> CheckResult:
     cmd = [sys.executable, "-m", "mypy", "--no-error-summary", "--ignore-missing-imports", *targets]
-    return run_tool("mypy", cmd, cwd, "type")
+    return run_tool("mypy", cmd, cwd, "type", timeout)

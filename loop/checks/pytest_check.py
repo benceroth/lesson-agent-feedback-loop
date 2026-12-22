@@ -20,8 +20,13 @@ def _test_id(classname: str, name: str) -> str:
 
 
 def _env() -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    # Candidate code receives runtime essentials, never provider/cloud credentials.
+    allowed = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC",
+               "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+               "VIRTUAL_ENV", "LANG", "LC_ALL", "PYTHONUTF8", "PYTHONIOENCODING"}
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     return env
 
 

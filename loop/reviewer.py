@@ -13,7 +13,7 @@ import difflib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from loop.providers.base import Provider, ProviderRequest, ReplyError, extract_json
+from loop.providers.base import Provider, ProviderRequest, ReplyError, complete_bounded, extract_json
 from loop.task import REPO_ROOT, Task
 
 SEVERITIES = ("blocker", "major", "minor", "nit")
@@ -106,7 +106,7 @@ def load_review_system() -> str:
     return REVIEW_TEMPLATE.read_text(encoding="utf-8").strip()
 
 
-def review(provider: Provider, task: Task, ws: Path, attempt: int, check_summary: str) -> ReviewResult:
+def review(provider: Provider, task: Task, ws: Path, attempt: int, check_summary: str, timeout: float = 120.0) -> ReviewResult:
     prompt = "\n\n".join(
         [
             f"# Task: {task.title}",
@@ -117,7 +117,7 @@ def review(provider: Provider, task: Task, ws: Path, attempt: int, check_summary
             check_summary,
         ]
     )
-    response = provider.complete(ProviderRequest("reviewer", task.id, attempt, load_review_system(), prompt))
+    response = complete_bounded(provider, ProviderRequest("reviewer", task.id, attempt, load_review_system(), prompt, timeout))
     tokens = response.tokens_in + response.tokens_out
     try:
         findings, ignored = parse_findings(response.text)

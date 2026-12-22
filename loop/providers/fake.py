@@ -51,6 +51,12 @@ class ScriptedProvider:
         scenario = self._load(request.task_id)[self.scenario_name(request.task_id)]
         attempts = scenario["attempts"]
         step = attempts[min(request.attempt, len(attempts)) - 1]
+        required_feedback = {
+            "needs-visible-feedback": "test_first_page_returns_first_items",
+            "needs-hidden-feedback": "test_page_below_one_is_rejected",
+        }.get(self.scenario_name(request.task_id))
+        if request.role == "builder" and request.attempt > 1 and required_feedback and required_feedback not in request.prompt:
+            step = attempts[0]  # The demonstration cannot improve without the intended evaluator feedback.
         if request.role == "reviewer":
             body = {"findings": step.get("review", [])}
         else:

@@ -11,8 +11,8 @@ from loop.providers.openai_compat import OpenAICompatibleProvider
 from loop.task import discover_tasks, load_scenarios
 
 
-def request(role="builder", task="001-fix-off-by-one", attempt=1):
-    return ProviderRequest(role, task, attempt, "system", "prompt")
+def request(role="builder", task="001-fix-off-by-one", attempt=1, prompt="prompt"):
+    return ProviderRequest(role, task, attempt, "system", prompt)
 
 
 def test_scripted_scenario_selection_is_deterministic_and_seeded():
@@ -32,8 +32,10 @@ def test_builder_and_reviewer_instances_agree_on_the_scenario():
 def test_scripted_provider_replays_attempts_and_repeats_the_last():
     provider = ScriptedProvider(scenario="needs-visible-feedback")
     first = parse_builder_reply(provider.complete(request(attempt=1)).text)
-    second = parse_builder_reply(provider.complete(request(attempt=2)).text)
-    later = parse_builder_reply(provider.complete(request(attempt=5)).text)
+    without_feedback = parse_builder_reply(provider.complete(request(attempt=2)).text)
+    second = parse_builder_reply(provider.complete(request(attempt=2, prompt="test_first_page_returns_first_items failed")).text)
+    later = parse_builder_reply(provider.complete(request(attempt=5, prompt="test_first_page_returns_first_items failed")).text)
+    assert without_feedback == first
     assert first != second and second == later
     assert "src/pagination.py" in first[0]
 

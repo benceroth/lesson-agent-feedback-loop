@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import json
+import queue
 import re
+import threading
 from dataclasses import dataclass
 from typing import Protocol
 
 
 class ProviderError(Exception):
     """The provider could not produce a reply (network, auth, rate limit...)."""
+
+
+class ProviderDeadlineExceeded(ProviderError):
+    """The run stopped waiting at its deadline."""
 
 
 class ReplyError(Exception):
@@ -23,6 +29,7 @@ class ProviderRequest:
     attempt: int
     system: str
     prompt: str
+    timeout_seconds: float = 120.0
 
 
 @dataclass(frozen=True)
@@ -39,6 +46,28 @@ class Provider(Protocol):
     def complete(self, request: ProviderRequest) -> ProviderResponse: ...
 
     def info(self) -> dict: ...
+
+
+def complete_bounded(provider: Provider, request: ProviderRequest) -> ProviderResponse:
+    """Bound waiting, including uncooperative adapters. This is not a thread sandbox."""
+    replies: queue.Queue = queue.Queue(maxsize=1)
+
+    def call():
+        try:
+            replies.put((True, provider.complete(request)))
+        except Exception as exc:
+            replies.put((False, exc))
+
+    if request.timeout_seconds <= 0:
+        raise ProviderDeadlineExceeded("run deadline reached")
+    threading.Thread(target=call, daemon=True).start()
+    try:
+        ok, reply = replies.get(timeout=request.timeout_seconds)
+    except queue.Empty:
+        raise ProviderDeadlineExceeded("run deadline reached") from None
+    if not ok:
+        raise reply
+    return reply
 
 
 def estimate_tokens(text: str) -> int:

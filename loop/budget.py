@@ -33,9 +33,9 @@ class BudgetTracker:
     def add_tokens(self, count: int) -> None:
         self.tokens += count
 
-    def exhausted(self) -> str | None:
+    def exhausted(self, *, between_attempts: bool = True) -> str | None:
         """Return the name of the first exhausted limit, or None."""
-        if self.attempts >= self.budget.max_attempts:
+        if between_attempts and self.attempts >= self.budget.max_attempts:
             return "max_attempts"
         if self.elapsed >= self.budget.max_seconds:
             return "max_seconds"

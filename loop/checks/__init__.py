@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from loop.checks.base import CheckResult, Failure
 from loop.checks.linters import run_mypy, run_ruff
 from loop.checks.mutants import run_mutants
 from loop.checks.pytest_check import HIDDEN_DIR, run_pytest
+from loop.guard import Guard
 from loop.task import Task
 from loop.workspace import copy_tree
 
@@ -49,24 +51,30 @@ class Evaluation:
         return "check_failure"
 
 
-def evaluate(task: Task, ws: Path, work_dir: Path, use_hidden: bool = True) -> Evaluation:
+def evaluate(task: Task, ws: Path, work_dir: Path, use_hidden: bool = True, guard: Guard | None = None, timeout: float = 60.0) -> Evaluation:
     """Run visible, hidden and optional lint/type checks against the workspace."""
     ev = Evaluation()
     targets = list(task.visible_tests)
+    deadline = time.monotonic() + timeout
+    def remaining():
+        return max(0.001, min(60.0, deadline - time.monotonic()))
     if use_hidden and task.hidden_kind == "pytest":
         eval_dir = work_dir / "eval"
         copy_tree(ws, eval_dir)
         hidden_dest = eval_dir / HIDDEN_DIR
         copy_tree(task.hidden_dir, hidden_dest)
-        ev.results.append(run_pytest(eval_dir, targets + [HIDDEN_DIR]))
+        snapshot = guard.snapshot_protected(eval_dir) if guard else {}
+        ev.results.append(run_pytest(eval_dir, targets + [HIDDEN_DIR], timeout=remaining()))
+        if guard and (violations := guard.verify_protected(eval_dir, snapshot)):
+            ev.results.append(CheckResult("guard", "failed", [Failure(v.path, "guard", str(v)) for v in violations]))
         shutil.rmtree(eval_dir, ignore_errors=True)
     else:
-        ev.results.append(run_pytest(ws, targets))
+        ev.results.append(run_pytest(ws, targets, timeout=remaining()))
         if use_hidden and task.hidden_kind == "mutants" and ev.results[-1].ok:
-            ev.results.append(run_mutants(ws, task.hidden_dir / "mutants", task.hidden_module or "", work_dir))
+            ev.results.append(run_mutants(ws, task.hidden_dir / "mutants", task.hidden_module or "", work_dir, timeout=remaining()))
     for name in task.extra_checks:
         runner = {"ruff": run_ruff, "mypy": run_mypy}[name]
-        ev.results.append(runner(ws))
+        ev.results.append(runner(ws, timeout=remaining()))
     return ev
 
 
