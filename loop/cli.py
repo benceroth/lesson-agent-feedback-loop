@@ -127,7 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--max-attempts", type=int, default=4)
     run.add_argument("--max-seconds", type=float, default=300.0)
     run.add_argument("--max-tokens", type=int, default=60_000)
-    run.add_argument("--no-guard", action="store_true", help="demonstration only")
+    run.add_argument("--no-guard", action="store_true", help="demonstration only: drops the allow-list, still blocks paths outside the workspace")
     run.add_argument("--no-hidden", action="store_true", help="demonstration only")
     run.add_argument("--keep", action="store_true", help="keep the workspace under --work-root")
     run.add_argument("--json", action="store_true")
