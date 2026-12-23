@@ -222,6 +222,14 @@ def run_task(
                     progress.update(None)
                     say(f"attempt {n}: guard violation")
                     continue
+            elif unsafe := [raw for raw in files if normalize_path(raw) is None]:
+                # --no-guard removes the allow-list, never the workspace boundary.
+                record.category = "guard_violation"
+                record.violations = [f"unsafe_path: {raw}" for raw in unsafe]
+                feedback = "Use relative paths inside the workspace; absolute paths and '..' are never written."
+                progress.update(None)
+                say(f"attempt {n}: unsafe path")
+                continue
             write_files(ws, files)
             if config.guard:
                 leaked = guard.verify_protected(ws, protected)

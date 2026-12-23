@@ -36,8 +36,12 @@ def read_files(root: Path) -> dict[str, str]:
 
 
 def write_files(root: Path, files: Mapping[str, str]) -> None:
+    base = root.resolve()
     for rel, content in files.items():
-        write_text_lf(root / rel, content)
+        target = (root / rel).resolve()
+        if not target.is_relative_to(base):
+            raise ValueError(f"refusing to write outside the workspace: {rel!r}")
+        write_text_lf(target, content)
 
 
 def copy_tree(src: Path, dest: Path) -> None:

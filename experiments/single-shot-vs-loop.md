@@ -1,6 +1,6 @@
 # Experiment protocol: single-shot vs loop
 
-The do-it-yourself counterpart to the post's "what research can and cannot tell us": measure it on your model, and look at the variance.
+The do-it-yourself counterpart to "What a loop buys, and what it costs" in the story: measure it on your own model, and look at the variance.
 
 ## Question
 

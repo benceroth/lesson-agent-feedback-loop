@@ -144,6 +144,13 @@ experiments/   single-shot-vs-loop.md, results/ (committed scripted demo)
 tests/         tests for the lab itself
 ```
 
+## Where to go next
+
+| Repo | What it covers |
+|---|---|
+| [lesson-agent-harness](https://github.com/benceroth/lesson-agent-harness) | Limits, approvals and durable state for agents that act |
+| [lesson-dotnet-agent-host](https://github.com/benceroth/lesson-dotnet-agent-host) | Host a .NET agent with owner-checked actions |
+
 ## License
 
 MIT - see [LICENSE](LICENSE).

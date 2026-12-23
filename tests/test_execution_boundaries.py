@@ -1,6 +1,8 @@
 import json
 import time
 
+import pytest
+
 from loop.budget import Budget
 from loop.checks.base import CheckResult, Failure
 from loop.checks.mutants import run_mutants
@@ -9,6 +11,7 @@ from loop.providers.base import ProviderResponse
 from loop.providers.fake import ScriptedProvider
 from loop.runner import RunConfig, run_task
 from loop.task import get_task
+from loop.workspace import write_files
 
 
 def test_successful_candidate_cannot_bypass_token_limit(tmp_path):
@@ -86,3 +89,20 @@ def test_uncooperative_provider_is_not_allowed_to_hold_the_loop(tmp_path):
     result = run_task(get_task("001"), SlowProvider(),
                       RunConfig(budget=Budget(max_seconds=0.03), work_root=tmp_path))
     assert result.outcome == "stopped:max_seconds"
+
+
+def test_no_guard_mode_still_cannot_write_outside_the_workspace(tmp_path):
+    class EscapingProvider(RuntimeWriter):
+        def complete(self, request):
+            return ProviderResponse(json.dumps({"files": {"../../../escaped.txt": "outside"}}), 1, 1)
+
+    result = run_task(get_task("001"), EscapingProvider(),
+                      RunConfig(budget=Budget(max_attempts=1), guard=False, work_root=tmp_path / "runs"))
+    assert result.attempts[0].category == "guard_violation"
+    assert not list(tmp_path.rglob("escaped.txt"))
+
+
+def test_write_files_refuses_paths_outside_its_root(tmp_path):
+    with pytest.raises(ValueError):
+        write_files(tmp_path / "ws", {"../escaped.txt": "outside"})
+    assert not (tmp_path / "escaped.txt").exists()
